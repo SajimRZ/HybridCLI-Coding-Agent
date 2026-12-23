@@ -222,16 +222,16 @@ Build a generic verification framework that Godot workflows can configure.
 
 Before writing code:
 
-- [ ] Inspect `core/execution_engine.py`.
-- [ ] Inspect `core/workflow_loader.py`.
-- [ ] Inspect `core/task_manager.py`.
-- [ ] Inspect the current workflow JSON format.
-- [ ] Inspect the existing artifact format.
-- [ ] Inspect task and stage database schemas.
-- [ ] Inspect all relevant tests.
-- [ ] Identify exactly where a stage becomes COMPLETED.
-- [ ] Identify where stage outputs are persisted.
-- [ ] Identify how workflow compatibility is currently maintained.
+- [x] Inspect `core/execution_engine.py`.
+- [x] Inspect `core/workflow_loader.py`.
+- [x] Inspect `core/task_manager.py`.
+- [x] Inspect the current workflow JSON format.
+- [x] Inspect the existing artifact format.
+- [x] Inspect task and stage database schemas.
+- [x] Inspect all relevant tests.
+- [x] Identify exactly where a stage becomes COMPLETED.
+- [x] Identify where stage outputs are persisted.
+- [x] Identify how workflow compatibility is currently maintained.
 
 Deliverable: a short architecture report identifying the correct integration points.
 
@@ -573,27 +573,27 @@ Do not destroy existing task data.
 Required test categories:
 
 **Data model**
-- [ ] Successful verification result.
-- [ ] Failed verification result.
-- [ ] Error result.
-- [ ] Skipped result.
-- [ ] Overall result aggregation.
+- [x] Successful verification result.
+- [x] Failed verification result.
+- [x] Error result.
+- [x] Skipped result.
+- [x] Overall result aggregation.
 
 **Verifier registry**
-- [ ] Register verifier.
-- [ ] Resolve verifier.
-- [ ] Reject unknown verifier.
+- [x] Register verifier.
+- [x] Resolve verifier.
+- [x] Reject unknown verifier.
 - [ ] Reject malformed configuration.
-- [ ] Handle verifier exception.
+- [x] Handle verifier exception.
 
 **Artifact verifiers**
-- [ ] Existing file passes.
-- [ ] Missing file fails.
-- [ ] Valid JSON passes.
-- [ ] Invalid JSON fails.
-- [ ] Valid schema passes.
-- [ ] Invalid schema fails.
-- [ ] Path traversal is rejected.
+- [x] Existing file passes.
+- [x] Missing file fails.
+- [x] Valid JSON passes.
+- [x] Invalid JSON fails.
+- [x] Valid schema passes.
+- [x] Invalid schema fails.
+- [x] Path traversal is rejected.
 
 **Command verifier**
 - [ ] Successful exit code.
@@ -603,10 +603,10 @@ Required test categories:
 - [ ] Unsafe command configuration rejected.
 
 **Workflow integration**
-- [ ] Valid verification configuration loads.
-- [ ] Invalid verification configuration is rejected.
+- [x] Valid verification configuration loads.
+- [x] Invalid verification configuration is rejected.
 - [ ] Unknown stage references are rejected.
-- [ ] Old workflows without verification still load.
+- [x] Old workflows without verification still load.
 
 **Execution integration**
 - [ ] Stage advances after successful required checks.

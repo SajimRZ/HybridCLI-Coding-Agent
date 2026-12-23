@@ -1,9 +1,11 @@
-
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from core.verification.models import VerifierSpec
 
 
 class WorkflowError(Exception):
@@ -11,10 +13,23 @@ class WorkflowError(Exception):
 
 
 @dataclass(frozen=True)
+class WorkflowVerificationConfig:
+    """Typed workflow/stage verification configuration.
+
+    This represents an explicit verification block. Absence of a block is
+    represented by None at the workflow/stage model level.
+    """
+
+    enabled: bool
+    verifiers: tuple[VerifierSpec, ...] = ()
+
+
+@dataclass(frozen=True)
 class WorkflowStage:
     id: str
     instructions: str
     next_stage: str | None
+    verification: WorkflowVerificationConfig | None = None
 
 
 @dataclass(frozen=True)
@@ -33,10 +48,29 @@ class Workflow:
     directory: Path
     stages: tuple[WorkflowStage, ...]
     runtime: WorkflowRuntime = WorkflowRuntime()
+    verification: WorkflowVerificationConfig | None = None
 
     @property
     def first_stage(self) -> WorkflowStage:
         return self.stages[0]
+
+    def get_stage(self, stage_id: str) -> WorkflowStage:
+        for stage in self.stages:
+            if stage.id == stage_id:
+                return stage
+        raise WorkflowError(f"Unknown stage id: {stage_id}")
+
+    def effective_verification(self, stage_id: str) -> WorkflowVerificationConfig | None:
+        """Return the effective verification config for a stage.
+
+        Rules (v1, no merge):
+        - stage has explicit verification property => that config (replace entirely)
+        - otherwise => workflow-level verification config (may be None/unconfigured)
+        """
+        stage = self.get_stage(stage_id)
+        if stage.verification is not None:
+            return stage.verification
+        return self.verification
 
 
 class WorkflowLoader:
@@ -96,6 +130,9 @@ class WorkflowLoader:
             )
 
         runtime = self._parse_runtime(data.get("runtime"))
+        workflow_verification = None
+        if "verification" in data:
+            workflow_verification = self._parse_verification(data.get("verification"), context="workflow")
 
         raw_stages = data.get("stages")
         if not isinstance(raw_stages, list) or not raw_stages:
@@ -149,11 +186,18 @@ class WorkflowLoader:
                     f"does not exist: {instructions}"
                 )
 
+            stage_verification = None
+            if "verification" in raw:
+                stage_verification = self._parse_verification(
+                    raw.get("verification"), context=f"stage '{stage_id}'"
+                )
+
             stages.append(
                 WorkflowStage(
                     id=stage_id,
                     instructions=instructions,
                     next_stage=next_value,
+                    verification=stage_verification,
                 )
             )
 
@@ -204,7 +248,73 @@ class WorkflowLoader:
             directory=directory,
             stages=tuple(stages),
             runtime=runtime,
+            verification=workflow_verification,
         )
+
+    @classmethod
+    def _parse_verification(
+        cls,
+        raw: Any,
+        *,
+        context: str,
+    ) -> WorkflowVerificationConfig:
+        if not isinstance(raw, dict):
+            raise WorkflowError(
+                f"{context} verification must be a JSON object."
+            )
+
+        if "enabled" not in raw:
+            raise WorkflowError(
+                f"{context} verification.enabled is required and must be a boolean."
+            )
+
+        enabled = raw.get("enabled")
+        if not isinstance(enabled, bool):
+            raise WorkflowError(
+                f"{context} verification.enabled must be a boolean."
+            )
+
+        raw_verifiers = raw.get("verifiers", [])
+        if not isinstance(raw_verifiers, list):
+            raise WorkflowError(
+                f"{context} verification.verifiers must be an array."
+            )
+
+        verifiers: list[VerifierSpec] = []
+        seen_names: set[str] = set()
+        for index, item in enumerate(raw_verifiers):
+            if not isinstance(item, dict):
+                raise WorkflowError(
+                    f"{context} verification.verifiers[{index}] must be an object."
+                )
+
+            name = item.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise WorkflowError(
+                    f"{context} verification.verifiers[{index}].name must be a non-empty string."
+                )
+            name = name.strip()
+            if name in seen_names:
+                raise WorkflowError(
+                    f"{context} verification has duplicate verifier name: {name}"
+                )
+            seen_names.add(name)
+
+            required = item.get("required", True)
+            if not isinstance(required, bool):
+                raise WorkflowError(
+                    f"{context} verification.verifiers[{index}].required must be a boolean."
+                )
+
+            config = item.get("config", {})
+            if not isinstance(config, dict):
+                raise WorkflowError(
+                    f"{context} verification.verifiers[{index}].config must be an object."
+                )
+
+            verifiers.append(VerifierSpec(name=name, required=required, config=dict(config)))
+
+        return WorkflowVerificationConfig(enabled=enabled, verifiers=tuple(verifiers))
 
     @classmethod
     def _parse_runtime(cls, raw) -> WorkflowRuntime:

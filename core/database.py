@@ -19,9 +19,19 @@ CREATE TABLE IF NOT EXISTS stage_runs (
  output_path TEXT, error TEXT, started_at TEXT NOT NULL, finished_at TEXT,
  FOREIGN KEY(task_id) REFERENCES tasks(id), UNIQUE(task_id, stage_id, attempt)
 );
+CREATE TABLE IF NOT EXISTS verification_reports (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, stage_id TEXT NOT NULL,
+ attempt INTEGER NOT NULL, status TEXT NOT NULL, configured INTEGER NOT NULL,
+ blocking INTEGER NOT NULL, required_count INTEGER NOT NULL, optional_count INTEGER NOT NULL,
+ report_path TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY(task_id) REFERENCES tasks(id), UNIQUE(task_id, stage_id, attempt)
+);
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_task_events_task_id ON task_events(task_id);
 CREATE INDEX IF NOT EXISTS idx_stage_runs_task_id ON stage_runs(task_id);
+CREATE INDEX IF NOT EXISTS idx_verification_reports_task_id ON verification_reports(task_id);
+CREATE INDEX IF NOT EXISTS idx_verification_reports_task_stage ON verification_reports(task_id, stage_id);
 """
 
 class Database:
