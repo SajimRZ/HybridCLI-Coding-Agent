@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+database/*.db
+database/*.db-wal
+database/*.db-shm
+logs/*
+tasks/active/*
+tasks/completed/*
+!tasks/active/.gitkeep
+!tasks/completed/.gitkeep
+
+skills/*

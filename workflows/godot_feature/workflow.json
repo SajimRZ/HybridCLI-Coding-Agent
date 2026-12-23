@@ -1,0 +1,35 @@
+{
+  "name": "godot_feature",
+  "version": "1.0",
+  "description": "Implement and verify a feature in an existing Godot project.",
+  "runtime": {
+    "mcp_servers": [
+      "godot"
+    ],
+    "required_capabilities": [
+      "mcp"
+    ]
+  },
+  "stages": [
+    {
+      "id": "analyze",
+      "instructions": "01_analyze.md",
+      "next": "plan"
+    },
+    {
+      "id": "plan",
+      "instructions": "02_plan.md",
+      "next": "implement"
+    },
+    {
+      "id": "implement",
+      "instructions": "03_implement.md",
+      "next": "verify"
+    },
+    {
+      "id": "verify",
+      "instructions": "04_verify.md",
+      "next": null
+    }
+  ]
+}

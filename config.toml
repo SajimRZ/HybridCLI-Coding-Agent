@@ -1,0 +1,69 @@
+[brain]
+name = "Brain"
+environment = "development"
+
+[paths]
+workflows = "workflows"
+skills = "skills"
+plugins = "plugins"
+recovery = "recovery"
+tasks_active = "tasks/active"
+tasks_completed = "tasks/completed"
+database = "database/brain.db"
+logs = "logs"
+
+
+[mcp]
+# How long Brain waits for an MCP server to establish a connection.
+startup_timeout_seconds = 60
+# Maximum time allowed for an MCP tool response.
+tool_timeout_seconds = 120
+
+#GODOT MCP SERVER
+[mcp.servers.godot]
+enabled = true
+transport = "stdio"
+
+# Brain launches this process itself.
+command = "npx"
+args = [
+    "-y",
+    "@shin2344234/godot-mcp",
+    "--project",
+    "C:/Users/the8b/OneDrive/Desktop/Gdot-Games/fantasy-time",
+]
+
+env = { GODOT_PATH = "C:/Users/the8b/Downloads/Godot_v4.7.2-stable_win64" }
+
+
+#==========SKILLS ====================
+
+[skills]
+# Directories Brain searches for skill packages.
+# Paths are relative to the Brain root unless absolute.
+directories = ["skills"]
+
+# Maximum size of a skill instruction file.
+max_skill_size_kb = 256
+
+#================= Harness =======================
+[harness]
+max_turns = 12
+max_tool_calls = 8
+tool_timeout_seconds = 120
+[permissions]
+# Deny every tool unless its exact ID is listed below.
+allow_all_tools = true
+allowed_tools = []
+denied_tools = []
+
+#=========== MODELL ================
+
+[worker]
+provider = "llama_cpp"
+base_url = "http://127.0.0.1:8080/v1"
+model = "q35-4b"
+api_key = "local"
+temperature = 0.3
+max_tokens = 1024
+timeout_seconds = 180
