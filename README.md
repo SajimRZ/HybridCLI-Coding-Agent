@@ -45,6 +45,22 @@ py -3.12 main.py task recover
 
 This marks any in-flight stage attempt INTERRUPTED, puts the task back in QUEUED at the same stage, and records a recovery event. Re-running the task starts a new attempt. This is at-least-once execution: a real worker must make file operations safe to retry or verify before repeating them.
 
+## Independent stage verification
+
+Workflows may declare a `verification` block at workflow level and/or per stage (`enabled` plus a `verifiers` array of `{name, required, config}`). A stage-level block replaces the workflow default entirely; `enabled: false` disables verification for that stage.
+
+For each successful stage attempt with enabled verification, `ExecutionEngine` runs the configured Python verifiers **after** the original worker output is persisted and **before** advancing the workflow:
+
+- The worker result (`attempt_<N>_output.json`) is never replaced or rewritten by verification.
+- A separate report (`attempt_<N>_verification.json` plus a `verification_reports` database row) records every check, status (`PASSED`/`FAILED`/`ERROR`/`SKIPPED`), and aggregation outcome.
+- Required `FAILED`, `ERROR`, or `SKIPPED` checks, an enabled empty verifier list, and integration/persistence failures block advancement: the stage run becomes `FAILED`, the task becomes `FAILED` with a `STAGE_VERIFICATION_FAILED` event, and no retry is triggered automatically.
+- Optional failures/errors/skips are persisted but do not block advancement.
+- Workflows without verification configuration, or with verification disabled, retain the original execution behavior and produce no verification report.
+
+The built-in verifiers are `artifact_exists` and `json_schema`; both resolve paths relative to the stage directory. Verifier execution is coordinated by `core/verification/runner.py` and independent of Qwen, AgentHarness, and MCP. Command/shell verifiers are not implemented.
+
+Current limitations: there is no single atomic filesystem+database transaction for reports (the database row is authoritative; a crash between writing the JSON artifact and committing the row can leave an orphan file), no CLI/MCP view of verification reports, and no automatic retries after verification blocks a stage.
+
 ## What is intentionally not connected yet
 
 - No Qwen/llama.cpp API calls.

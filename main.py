@@ -21,6 +21,7 @@ from core.mcp_cli import run_mcp_cli
 from core.skill_cli import run_skill_cli
 from core.task_manager import TaskManager
 from core.tool_registry import ToolRegistryError
+from core.verification.verifiers import create_builtin_registry
 from core.workflow_loader import WorkflowLoader, WorkflowError
 
 
@@ -227,6 +228,8 @@ def main() -> int:
                 db,
                 manager,
                 loader,
+                verifier_registry=create_builtin_registry(),
+                workspace_root=paths["root"],
             )
 
             if args.task_command == "create":

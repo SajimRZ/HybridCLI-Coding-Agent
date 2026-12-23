@@ -28,3 +28,21 @@
 - `core/execution_engine.py` unchanged; verification persistence is not wired into stage execution.
 - Two symlink-escape tests skip on this Windows machine due to `WinError 1314` (privilege not held).
 - Pre-existing unrelated `tests.test_agent_harness.AgentHarnessTests.test_denied_tool_is_not_executed` failure and missing `httpx`/`yaml` deps in other suites remain untouched; full suite was not claimed passing.
+
+# Progress Log: Milestone 4 Step 4F — ExecutionEngine Integration
+
+## What Was Done
+1. Inspected `ExecutionEngine.run()`/`run_async()`, `StageContext`/`StageResult` persistence, `_set_task`, `recover_interrupted`, `Workflow.effective_verification`, verification models/runner/persistence, `main.py`, and existing tests before editing.
+2. Added keyword-only DI to `ExecutionEngine.__init__`: `verifier_registry` (fresh `create_builtin_registry()` per instance), `verification_runner` (default `run_verifiers`), `verification_saver` (default `save_report`), `workspace_root` (default `None`). `main.py` injects the built-in registry and real root path.
+3. After worker output is persisted and before stage advancement: resolve effective verification, build `VerificationContext` from real runtime data, call `run_verifiers`, persist via `save_report`, and advance only if `report.configured and report.passed and not report.blocking`.
+4. `_block_on_verification` marks `stage_runs.status='FAILED'` (verification-specific `error`, original `output_path` untouched), then `_set_task(..., "FAILED", stage_id, "STAGE_VERIFICATION_FAILED", reason)`. Worker failure path unchanged; unconfigured/disabled verification unchanged; no new task statuses or automatic retries.
+5. Added `tests/test_execution_engine_verification.py` (22 tests) with fake workers/verifiers covering all required scenarios plus config-resolution, context-construction, and default built-in registry cases.
+6. Documented verification participation and limitations in `README.md`; marked only proven Step 4I execution-integration checkboxes in `master_development_roadmap.md` (Milestone 4 acceptance criteria and remaining items unchecked).
+
+## Test Results
+| Command | Result |
+|---------|--------|
+| `py -3.12 -m unittest tests.test_execution_engine_verification -v` | Ran 22 tests ... OK |
+| `py -3.12 -m unittest tests.test_execution_engine_verification tests.test_verification_models tests.test_verifier_registry tests.test_verifier_runner tests.test_artifact_exists_verifier tests.test_json_schema_verifier tests.test_verification_persistence tests.test_workflow_loader tests.test_task_manager tests.test_execution_engine -v` | Ran 97 tests ... OK (skipped=2) |
+| `py -3.12 -m unittest discover -s tests -t . -v` | Ran 105 tests ... FAILED (failures=1, errors=4, skipped=2) — same pre-existing failures/errors as before Step 4F |
+| `py -3.12 -m py_compile main.py core/execution_engine.py tests/test_execution_engine_verification.py` | OK |

@@ -609,11 +609,11 @@ Required test categories:
 - [x] Old workflows without verification still load.
 
 **Execution integration**
-- [ ] Stage advances after successful required checks.
-- [ ] Stage does not advance after failed required checks.
-- [ ] Verifier ERROR is persisted.
-- [ ] Original stage output remains available.
-- [ ] Verification history survives database reload.
+- [x] Stage advances after successful required checks.
+- [x] Stage does not advance after failed required checks.
+- [x] Verifier ERROR is persisted.
+- [x] Original stage output remains available.
+- [x] Verification history survives database reload.
 
 ## 4.12 Milestone 4 acceptance criteria
 

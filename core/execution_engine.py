@@ -6,10 +6,15 @@ import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 from core.database import Database
 from core.task_manager import TaskManager
+from core.verification.models import StageVerificationReport, VerificationContext
+from core.verification.persistence import report_artifact_path, save_report
+from core.verification.registry import VerifierRegistry
+from core.verification.runner import run_verifiers
+from core.verification.verifiers import create_builtin_registry
 from core.workflow_loader import WorkflowLoader, WorkflowError
 
 ACTIVE = {"QUEUED", "RUNNING"}
@@ -62,10 +67,33 @@ class ExecutionError(RuntimeError):
 
 
 class ExecutionEngine:
-	def __init__(self, database: Database, manager: TaskManager, loader: WorkflowLoader):
+	def __init__(
+		self,
+		database: Database,
+		manager: TaskManager,
+		loader: WorkflowLoader,
+		*,
+		verifier_registry: VerifierRegistry | None = None,
+		verification_runner: Callable[..., StageVerificationReport] | None = None,
+		verification_saver: Callable[..., dict] | None = None,
+		workspace_root: str | Path | None = None,
+	):
 		self.db = database
 		self.manager = manager
 		self.loader = loader
+		self.verifier_registry = (
+			verifier_registry if verifier_registry is not None
+			else create_builtin_registry()
+		)
+		self._run_verifiers = (
+			verification_runner if verification_runner is not None
+			else run_verifiers
+		)
+		self._save_verification_report = (
+			verification_saver if verification_saver is not None
+			else save_report
+		)
+		self.workspace_root = workspace_root
 
 	def run(
 		self,
@@ -199,6 +227,63 @@ class ExecutionEngine:
 				)
 				break
 
+			# Independent verification runs only after the original worker
+			# output is persisted and before the stage may advance.
+			try:
+				effective = workflow.effective_verification(stage_id)
+			except Exception as exc:
+				self._block_on_verification(
+					task_id, stage_id, attempt,
+					f"Verification configuration could not be resolved: "
+					f"{type(exc).__name__}: {exc}",
+				)
+				break
+
+			if effective is not None and effective.enabled:
+				try:
+					context = self._build_verification_context(
+						task=task,
+						workflow=workflow,
+						stage_id=stage_id,
+						attempt=attempt,
+						stage_dir=stage_dir,
+						result=result,
+						output_payload=payload,
+					)
+					report = self._run_verifiers(
+						specs=effective.verifiers,
+						context=context,
+						registry=self.verifier_registry,
+					)
+					report_path = report_artifact_path(
+						task["task_dir"], stage_id, attempt,
+					)
+					self._save_verification_report(
+						self.db, report, report_path,
+					)
+				except Exception as exc:
+					self._block_on_verification(
+						task_id, stage_id, attempt,
+						f"Verification integration failed: "
+						f"{type(exc).__name__}: {exc}",
+					)
+					break
+
+				if not (
+					report.configured
+					and report.passed
+					and not report.blocking
+				):
+					self._block_on_verification(
+						task_id, stage_id, attempt,
+						f"Verification blocked stage advancement: "
+						f"status={report.status.value}, "
+						f"blocking={report.blocking}, "
+						f"configured={report.configured}, "
+						f"attempt={attempt}.",
+					)
+					break
+
 			next_stage = stage.next_stage
 			self._set_task(
 				task_id, "QUEUED" if next_stage else "COMPLETED", next_stage,
@@ -211,6 +296,38 @@ class ExecutionEngine:
 				break
 
 		return self.manager.get_task(task_id)
+
+	def _build_verification_context(
+		self, *, task, workflow, stage_id, attempt, stage_dir, result, output_payload
+	) -> VerificationContext:
+		workspace_root = (
+			str(self.workspace_root) if self.workspace_root is not None else None
+		)
+		return VerificationContext(
+			task_id=task["id"],
+			workflow_name=workflow.name,
+			workflow_version=workflow.version,
+			stage_id=stage_id,
+			attempt=attempt,
+			task_dir=str(task["task_dir"]),
+			stage_dir=str(stage_dir),
+			workspace_root=workspace_root,
+			user_request=task["user_request"],
+			stage_result=result,
+			stage_output=output_payload,
+		)
+
+	def _block_on_verification(self, task_id, stage_id, attempt, reason):
+		"""Record a blocked verification attempt without changing worker output."""
+		with self.db.connection:
+			self.db.execute(
+				"UPDATE stage_runs SET status=?,error=?,finished_at=? WHERE task_id=? AND stage_id=? AND attempt=?",
+				("FAILED", reason, now(), task_id, stage_id, attempt),
+			)
+		self._set_task(
+			task_id, "FAILED", stage_id,
+			"STAGE_VERIFICATION_FAILED", reason,
+		)
 
 	def _set_task(self, task_id, status, current_stage, event_type, details):
 		stamp = now()
