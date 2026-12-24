@@ -37,6 +37,8 @@ class StageContext:
 	instruction_text: str
 	task_dir: Path
 	previous_outputs: tuple[dict, ...]
+	attempt: int = 0
+	previous_handoff: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +140,7 @@ class ExecutionEngine:
 		stage_map = {s.id: s for s in workflow.stages}
 		stage_index = {s.id: i + 1 for i, s in enumerate(workflow.stages)}
 		completed = 0
+		previous_handoff: dict | None = None
 
 		while True:
 			task = self.manager.get_task(task_id)
@@ -175,6 +178,8 @@ class ExecutionEngine:
 				instruction,
 				Path(task["task_dir"]),
 				tuple(prior),
+				attempt=attempt,
+				previous_handoff=previous_handoff,
 			)
 			packet = self._render_input(context)
 			input_path.write_text(packet, encoding="utf-8")
@@ -226,6 +231,10 @@ class ExecutionEngine:
 					"STAGE_FAILED", result.error or result.summary,
 				)
 				break
+
+			# Extract stage handoff from worker result for the next stage.
+			if isinstance(result.data, dict) and "handoff" in result.data:
+				previous_handoff = result.data["handoff"]
 
 			# Independent verification runs only after the original worker
 			# output is persisted and before the stage may advance.

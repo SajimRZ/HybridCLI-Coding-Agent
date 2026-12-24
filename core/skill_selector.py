@@ -450,6 +450,61 @@ class SkillSelector:
 
         return sources or ["python_retrieval"]
 
+    def build_index(self) -> list[dict[str, str]]:
+        """
+        Lightweight skill index sent on every turn.
+
+        Each entry: {name, one_line_description, query}.
+        This is the "how to use" JSON for every loaded skill — small
+        enough to include in every LLM call without bloating the prompt.
+        """
+        items: list[dict[str, str]] = []
+        for name, loaded in self._loaded.items():
+            tags = loaded.skill.metadata.get("tags", [])
+            keywords = loaded.skill.metadata.get("keywords", [])
+            if isinstance(tags, list):
+                tag_strs = [str(t) for t in tags]
+            else:
+                tag_strs = [str(tags)]
+            if isinstance(keywords, list):
+                kw_strs = [str(k) for k in keywords]
+            else:
+                kw_strs = [str(keywords)]
+            items.append(
+                {
+                    "name": name,
+                    "one_line_description": loaded.skill.description,
+                    "query": " ".join(tag_strs + kw_strs),
+                }
+            )
+        return items
+
+    def get_full_instructions(
+        self,
+        names: list[str],
+    ) -> dict[str, str]:
+        """
+        Return full SKILL_VAR instructions for the given skill names.
+
+        Only skills that have been loaded are returned. This is the
+        heavy content that should be sent selectively, not on every turn.
+        """
+        result: dict[str, str] = {}
+        for name in names:
+            loaded = self._loaded.get(name)
+            if loaded is None:
+                continue
+            section = f"## Skill: {name}\n\n{loaded.instructions}"
+            for reference_name, reference_content in (
+                loaded.references.items()
+            ):
+                section += (
+                    f"\n\n### Reference: {reference_name}\n\n"
+                    f"{reference_content}"
+                )
+            result[name] = section
+        return result
+
     def build_context(
         self,
         *,
@@ -493,3 +548,47 @@ class SkillSelector:
             sections.append(section)
 
         return "\n\n---\n\n".join(sections)
+
+    def select_relevant_skills(
+        self,
+        stage_instructions: str,
+        max_skills: int = 3,
+    ) -> list[str]:
+        """
+        Pick up to ``max_skills`` loaded skills whose tags/keywords
+        match words in the stage instructions.
+
+        Used to decide which skills get full SKILL_VAR instructions
+        injected into the stage context.
+        """
+        if not stage_instructions:
+            return list(self._loaded.keys())[:max_skills]
+
+        instruction_words = set(
+            w.lower()
+            for w in __import__("re").findall(r"[a-zA-Z0-9_+-]+", stage_instructions)
+            if len(w) > 1
+        )
+
+        scored: list[tuple[int, str]] = []
+        for name, loaded in self._loaded.items():
+            tags = loaded.skill.metadata.get("tags", [])
+            keywords = loaded.skill.metadata.get("keywords", [])
+            skill_words = set(
+                w.lower()
+                for w in __import__("re").findall(
+                    r"[a-zA-Z0-9_+-]+",
+                    " ".join(str(t) for t in (tags or []))
+                    + " "
+                    + " ".join(str(k) for k in (keywords or []))
+                    + " "
+                    + loaded.skill.description,
+                )
+                if len(w) > 1
+            )
+            matches = len(instruction_words & skill_words)
+            if matches > 0:
+                scored.append((matches, name))
+
+        scored.sort(reverse=True)
+        return [name for _, name in scored[:max_skills]]

@@ -85,3 +85,57 @@
   - Option 3 (full valid names + retry): if option 2 also fails, `project_context` is enhanced with the ERROR and the complete list of valid skill names, and `select_skills()` is retried once more.
   - If all 3 options fail, `SkillSelectionError` is raised with the unknown skill names.
   - Default behavior unchanged: all new logic only triggers when Qwen selects an unavailable skill name.
+
+## System-prompt bloat — comprehensive fix (hybrid Python + file system)
+
+### Problem
+- 26+ loaded skills' full instructions injected into every stage's system prompt
+- Full JSON Schema tool catalog sent on every LLM turn
+- Tool results accumulate indefinitely in conversation history
+- No context handoff between stages — each stage starts blind
+
+### Solution (implemented)
+
+**1. `config.toml`:**
+- `[worker] timeout_seconds`: 180 → 240
+- `[skills] skill_full_max = 3` — max skills to include full SKILL_VAR instructions per stage
+
+**2. `core/skill_selector.py`:**
+- `build_index()` — lightweight `{name, one_line_description, query}` for ALL loaded skills (sent every turn)
+- `get_full_instructions(names)` — full SKILL_VAR instructions for specific skill names only
+- `select_relevant_skills(instructions, max_skills)` — keyword-match skills to stage instructions
+
+**3. `core/execution_engine.py`:**
+- `StageContext`: added `attempt: int = 0` and `previous_handoff: dict | None = None`
+- Loop tracks `previous_handoff` across stages and passes it via StageContext
+- Extracts handoff from `result.data["handoff"]` for next-stage chaining
+
+**4. `core/agent_controller.py`:**
+- `AgentStageWorker`:
+  - Two-tier skill context: skill index (all skills, lightweight) + SKILL_VAR (top-3 relevant skills, full instructions)
+  - Stage handoff: loaded from disk (previous attempt), saved to disk (current attempt)
+  - Handoff includes: status, summary, tool_calls, turns, loaded_skills, recommended_skills, retrieval_error
+  - On retry, previous handoff + failure reason injected into stage context
+
+**5. `core/agent_harness.py`:** (already implemented)
+- `compact_tools=True` — minimal tool schemas every turn
+- `full_schema_tools=8` — promote recently-used tools to full schema
+- `max_context_chars` — prune old conversation history
+
+### Retry / verification rerun support
+Handoff is persisted to disk (`attempt_N_handoff.json`) alongside stage output. On retry:
+- Previous attempt's handoff is loaded from disk
+- Verification failure reason is included in stage context
+- SKILL_VAR subset is rebuilt based on stage instructions + handoff recommendations
+
+### Verification
+- `py_compile` on all touched files: OK
+- Regression suite: 86 tests, 1 pre-existing failure (`test_denied_tool_is_not_executed`), 2 skipped — no regressions
+- Live task test (task `0ff048a7-08a2-449f-a639-30f661cadae6`): **COMPLETED**
+  - analyze: 4 tool calls, 5 turns — MCP tools actually executed
+  - plan: 0 tool calls, 1 turn (Qwen returned final, tool call in markdown fence)
+  - implement: 0 tool calls, 1 turn (same markdown fence issue)
+  - verify: 4 tool calls, 5 turns — MCP tools executed
+  - Final answer: **2 scene files** (`world.tscn`, `player.tscn`)
+  - Handoff files persisted for all 4 stages (`attempt_1_handoff.json`)
+  - No timeout — completed within 240s timeout (previous run timed out at stage "plan" with 180s)

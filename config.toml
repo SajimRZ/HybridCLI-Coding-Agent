@@ -47,6 +47,10 @@ directories = ["skills"]
 max_skill_size_kb = 256
 prune_catalog_after_selection = true
 
+# Maximum number of skills to include full SKILL_VAR instructions for
+# in each stage context. Other skills are referenced by lightweight index only.
+skill_full_max = 3
+
 #================= Harness =======================
 [harness]
 max_turns = 12
@@ -67,4 +71,4 @@ model = "q35-4b"
 api_key = "local"
 temperature = 0.3
 max_tokens = 1024
-timeout_seconds = 180
+timeout_seconds = 240
