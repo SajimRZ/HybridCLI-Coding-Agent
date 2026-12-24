@@ -342,24 +342,46 @@ class SkillSelector:
 
         return sources or ["python_retrieval"]
 
-    def build_context(self) -> str:
+    def build_context(
+        self,
+        *,
+        max_skills: int | None = None,
+        max_chars: int | None = None,
+    ) -> str:
         """
-        Render all loaded skill instructions for the reasoning worker.
-        """
-        sections: list[str] = []
+        Render loaded skill instructions for the reasoning worker.
 
-        for name, loaded in self._loaded.items():
-            sections.append(
-                f"## Skill: {name}\n\n"
-                f"{loaded.instructions}"
-            )
+        With no bounds this behaves as before (every loaded skill).
+        When ``max_skills`` or ``max_chars`` is set, only the most
+        recently loaded skills that fit within the budget are included,
+        which keeps the stage system prompt from growing without bound
+        across retrieval rounds.
+        """
+        items = list(self._loaded.items())
+        if max_skills is not None:
+            items = items[-max_skills:]
+
+        sections: list[str] = []
+        remaining = max_chars
+
+        for name, loaded in items:
+            section = f"## Skill: {name}\n\n{loaded.instructions}"
 
             for reference_name, reference_content in (
                 loaded.references.items()
             ):
-                sections.append(
-                    f"### Reference: {reference_name}\n\n"
+                section += (
+                    f"\n\n### Reference: {reference_name}\n\n"
                     f"{reference_content}"
                 )
+
+            if remaining is not None:
+                if remaining <= 0:
+                    break
+                if len(section) > remaining:
+                    continue
+                remaining -= len(section)
+
+            sections.append(section)
 
         return "\n\n---\n\n".join(sections)

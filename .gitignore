@@ -11,3 +11,5 @@ tasks/completed/*
 !tasks/completed/.gitkeep
 
 skills/*
+.planning/
+.gitignore

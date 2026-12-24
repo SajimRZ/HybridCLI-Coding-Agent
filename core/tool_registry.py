@@ -6,7 +6,7 @@ import tomllib
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Iterable
 
 from jsonschema import Draft202012Validator
 
@@ -256,16 +256,74 @@ class ToolRegistry:
                 f"{tool_id}"
             ) from exc
 
-    def describe_tools(self) -> list[dict[str, Any]]:
-        return [
-            {
+    def describe_tools(
+        self,
+        *,
+        compact: bool = False,
+        tool_ids: Iterable[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return descriptions of allowed tools.
+
+        When ``compact`` is true, each input schema is reduced to the
+        minimal subset a model needs to form a call (property names,
+        types, and required flags). Full schemas are still used
+        internally by :meth:`execute` for validation, so compact
+        descriptions are safe to send to the model even for tools it has
+        never been shown in full.
+
+        When ``tool_ids`` is given, only those tools are described.
+        """
+        tools = self.list_tools()
+        if tool_ids is not None:
+            wanted = set(tool_ids)
+            tools = [tool for tool in tools if tool.tool_id in wanted]
+
+        result: list[dict[str, Any]] = []
+        for tool in tools:
+            if not self.is_allowed(tool.tool_id):
+                continue
+            entry: dict[str, Any] = {
                 "id": tool.tool_id,
+                "name": tool.name,
                 "description": tool.description,
-                "input_schema": tool.input_schema,
             }
-            for tool in self.list_tools()
-            if self.is_allowed(tool.tool_id)
-        ]
+            entry["input_schema"] = (
+                self._compact_schema(tool.input_schema)
+                if compact
+                else tool.input_schema
+            )
+            result.append(entry)
+        return result
+
+    @staticmethod
+    def _compact_schema(schema: Any) -> dict[str, Any]:
+        """Reduce a JSON schema to {type, properties:{name:{type,required}}, required}."""
+        if not isinstance(schema, dict):
+            return {"type": "object", "properties": {}, "required": []}
+
+        props = schema.get("properties")
+        required = schema.get("required", [])
+        if not isinstance(props, dict):
+            props = {}
+        if not isinstance(required, list):
+            required = []
+
+        required_set = {item for item in required if isinstance(item, str)}
+        compact_props: dict[str, dict[str, Any]] = {}
+
+        for name, prop in props.items():
+            if not isinstance(name, str) or not isinstance(prop, dict):
+                continue
+            compact_props[name] = {
+                "type": prop.get("type", "any"),
+                "required": name in required_set,
+            }
+
+        return {
+            "type": "object",
+            "properties": compact_props,
+            "required": sorted(required_set),
+        }
     def set_workflow_allowlist(
         self,
         allowed_tools: set[str] | None,

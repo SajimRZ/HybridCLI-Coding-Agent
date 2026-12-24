@@ -46,3 +46,27 @@
 | `py -3.12 -m unittest tests.test_execution_engine_verification tests.test_verification_models tests.test_verifier_registry tests.test_verifier_runner tests.test_artifact_exists_verifier tests.test_json_schema_verifier tests.test_verification_persistence tests.test_workflow_loader tests.test_task_manager tests.test_execution_engine -v` | Ran 97 tests ... OK (skipped=2) |
 | `py -3.12 -m unittest discover -s tests -t . -v` | Ran 105 tests ... FAILED (failures=1, errors=4, skipped=2) — same pre-existing failures/errors as before Step 4F |
 | `py -3.12 -m py_compile main.py core/execution_engine.py tests/test_execution_engine_verification.py` | OK |
+
+# System-prompt bloat — dynamic reduction (investigation + implementation)
+
+## Problem (confirmed from source)
+1. `AgentHarness` calls `QwenWorker.respond(messages, registry.describe_tools())` every turn; `respond()` rebuilds the whole system prompt including every allowed tool's full JSON schema each time.
+2. `SkillSelector.build_context()` appends ALL loaded skill instructions (+ references) into every stage's system prompt with no aggregate cap.
+3. `AgentHarness.run()` appends every MCP tool result to `messages` forever — no truncation/summarization.
+4. Skill selection runs an extra `select_skills()` LLM call at prep + after every stage (`retrieve_additional`), and its results grow the loaded-skill set.
+
+## Solution (backward-compatible; new keyword args default to current behavior)
+- `core/tool_registry.py`: `describe_tools(*, compact=False, tool_ids=None)`. Compact mode emits a minimal schema (`{type, properties:{name:{type,required}}, required}`) stripping `additionalProperties`/`default`/`examples`/titles. `execute()` still validates against the full internal `ToolSpec`, so compact descriptions are safe to send even for tools never shown in full.
+- `core/agent_harness.py`: new `compact_tools=True`, `full_schema_tools=8`, `max_context_chars=None`. Each turn all allowed tools go out compact; recently-used tools are promoted to full schema. Conversation history is pruned to a char budget (system + latest user always kept). Tool-call ids are tracked for promotion.
+- `core/skill_selector.py`: `build_context(*, max_skills=None, max_chars=None)` — bounds loaded-skill text (defaults = all, current behavior).
+- `core/agent_controller.py`: `AgentStageWorker` accepts the budgets and passes them to `AgentHarness`/`build_context`; controller reads them from `[harness]` / `[skills]` config (opt-in; defaults preserve current behavior).
+
+## Verification
+- `py_compile` on all touched files: OK.
+- `tests.test_agent_harness` (3 executable tests): OK; the `test_denied_tool_is_not_executed` failure is pre-existing (asserts old wording `"not allowlisted"`, actual message `"Tool is not allowed by global permissions..."`) and untouched.
+- `test_execution_engine` + `test_workflow_loader` + `test_task_manager` + verification suites: 75 tests OK (skipped=2) — no regression.
+- Direct functional check: compact schema emitted, full-schema validation still rejects bad args (`ToolValidationError`), harness runs a tool call to completion with compact tools and tracks recent tools.
+- `test_skill_selector` cannot import in this env (missing `yaml`) — pre-existing, untouched.
+
+## What still defaults to current behavior
+`compact_tools` defaults True in `AgentHarness`/`AgentStageWorker` so the controller path sends compact tools by default. `max_context_chars`, `skill_max_chars`, `skill_max_skills` default None (no pruning/bounding) to avoid surprising behavior; enable via config (`[harness] max_context_chars`, `[skills] context_max_chars` / `max_skills`) when needed.

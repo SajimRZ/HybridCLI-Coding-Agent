@@ -42,6 +42,12 @@ class AgentStageWorker:
         selector: SkillSelector,
         max_turns: int,
         max_tool_calls: int,
+        *,
+        compact_tools: bool = True,
+        full_schema_tools: int = 8,
+        max_context_chars: int | None = None,
+        skill_max_skills: int | None = None,
+        skill_max_chars: int | None = None,
     ):
         self.worker = worker
         self.registry = registry
@@ -49,6 +55,11 @@ class AgentStageWorker:
         self.selector = selector
         self.max_turns = max_turns
         self.max_tool_calls = max_tool_calls
+        self.compact_tools = compact_tools
+        self.full_schema_tools = full_schema_tools
+        self.max_context_chars = max_context_chars
+        self.skill_max_skills = skill_max_skills
+        self.skill_max_chars = skill_max_chars
 
     async def execute_stage(
         self,
@@ -60,7 +71,10 @@ class AgentStageWorker:
             ensure_ascii=False,
         )
 
-        skill_context = self.selector.build_context()
+        skill_context = self.selector.build_context(
+            max_skills=self.skill_max_skills,
+            max_chars=self.skill_max_chars,
+        )
 
         stage_context = (
             f"# Workflow stage\n"
@@ -90,6 +104,9 @@ class AgentStageWorker:
             worker=self.worker,
             max_turns=self.max_turns,
             max_tool_calls=self.max_tool_calls,
+            compact_tools=self.compact_tools,
+            full_schema_tools=self.full_schema_tools,
+            max_context_chars=self.max_context_chars,
         )
 
         result = await harness.run(
@@ -221,6 +238,7 @@ class AgentController:
 
         harness_config = self.config.get("harness", {})
         mcp_config = self.config.get("mcp", {})
+        skills_config = self.config.get("skills", {})
 
         worker = QwenWorker(self.config_path)
         mcp_manager = None
@@ -409,6 +427,13 @@ class AgentController:
                 max_tool_calls=harness_config.get(
                     "max_tool_calls", 8
                 ),
+                compact_tools=harness_config.get("compact_tools", True),
+                full_schema_tools=harness_config.get(
+                    "full_schema_tools", 8
+                ),
+                max_context_chars=harness_config.get("max_context_chars"),
+                skill_max_skills=skills_config.get("max_skills"),
+                skill_max_chars=skills_config.get("context_max_chars"),
             )
 
             return await self.engine.run_async(
