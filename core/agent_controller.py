@@ -345,6 +345,9 @@ class AgentController:
             selector = SkillSelector(
                 worker=worker,
                 retriever=skill_retriever,
+                prune_catalog_after_selection=skills_config.get(
+                    "prune_catalog_after_selection", False
+                ),
             )
 
             project_context = ""

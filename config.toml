@@ -45,6 +45,7 @@ directories = ["skills"]
 
 # Maximum size of a skill instruction file.
 max_skill_size_kb = 256
+prune_catalog_after_selection = true
 
 #================= Harness =======================
 [harness]

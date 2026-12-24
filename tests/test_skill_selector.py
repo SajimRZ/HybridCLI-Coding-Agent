@@ -154,6 +154,7 @@ keywords:
         self.assertEqual(result.round_number, 1)
 
     async def test_unknown_qwen_skill_is_rejected(self):
+        """Unknown skill that survives all 3 recovery options raises."""
         worker = FakeWorker([
             {
                 "selected_skills": [
@@ -163,7 +164,25 @@ keywords:
                     }
                 ],
                 "additional_search_terms": [],
-            }
+            },
+            {
+                "selected_skills": [
+                    {
+                        "name": "does-not-exist",
+                        "reason": "Still invalid.",
+                    }
+                ],
+                "additional_search_terms": [],
+            },
+            {
+                "selected_skills": [
+                    {
+                        "name": "does-not-exist",
+                        "reason": "Still invalid.",
+                    }
+                ],
+                "additional_search_terms": [],
+            },
         ])
 
         selector = SkillSelector(worker, self.retriever)
@@ -172,6 +191,63 @@ keywords:
             await selector.prepare("Create an animation.")
 
         self.assertEqual(selector.loaded_names, set())
+
+    async def test_fuzzy_match_corrects_hallucinated_skill(self):
+        """Option 1: fuzzy match auto-corrects a close-but-wrong skill name."""
+        worker = FakeWorker([
+            {
+                "selected_skills": [
+                    {
+                        "name": "godot-anim",  # close to 'godot-animation'
+                        "reason": "Animation is needed.",
+                    }
+                ],
+                "additional_search_terms": [],
+            }
+        ])
+
+        selector = SkillSelector(worker, self.retriever)
+
+        result = await selector.prepare("Create an animation.")
+
+        names = {
+            skill.skill.name for skill in result.all_loaded
+        }
+        self.assertIn("godot-animation", names)
+        self.assertEqual(result.round_number, 1)
+
+    async def test_suggestions_retry_recovers(self):
+        """Option 2: Qwen corrects itself after receiving suggestions."""
+        worker = FakeWorker([
+            {
+                "selected_skills": [
+                    {
+                        "name": "godot-animationxxx",  # invalid
+                        "reason": "Animation.",
+                    }
+                ],
+                "additional_search_terms": [],
+            },
+            {
+                "selected_skills": [
+                    {
+                        "name": "godot-animation",  # now valid
+                        "reason": "Animation is required.",
+                    }
+                ],
+                "additional_search_terms": [],
+            },
+        ])
+
+        selector = SkillSelector(worker, self.retriever)
+
+        result = await selector.prepare("Create an animation.")
+
+        names = {
+            skill.skill.name for skill in result.all_loaded
+        }
+        self.assertIn("godot-animation", names)
+        self.assertEqual(result.round_number, 1)
 
     async def test_second_round_only_loads_new_skills(self):
         worker = FakeWorker([

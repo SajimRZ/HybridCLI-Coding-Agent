@@ -70,3 +70,18 @@
 
 ## What still defaults to current behavior
 `compact_tools` defaults True in `AgentHarness`/`AgentStageWorker` so the controller path sends compact tools by default. `max_context_chars`, `skill_max_chars`, `skill_max_skills` default None (no pruning/bounding) to avoid surprising behavior; enable via config (`[harness] max_context_chars`, `[skills] context_max_chars` / `max_skills`) when needed.
+
+- `core/skill_selector.py`: new `SkillSelector(*, prune_catalog_after_selection=False)`. When True, round 1 (`prepare`) sends the full skill catalog for discovery, and rounds 2+ (`retrieve_additional`) send only previously-selected skill names (plus any skills surfaced by automatic retrieval in round 1 that made it into `self._selected`). The full catalog is not re-transmitted on every selection call. Defaults to `False` to preserve current behavior; enable via config `[skills] prune_catalog_after_selection = true` (wired through `agent_controller.py`).
+- Tools left unchanged: full/compact tool catalog behavior is as previously implemented (`compact_tools=True` default in `AgentHarness`).
+
+## Verification (skill pruning)
+- `py_compile` on `core/skill_selector.py` and `core/agent_controller.py`: OK.
+- Functional check: round 1 catalog = all 4 skills; round 2 catalog (prune=True) = 2 previously-selected skills; round 2 catalog (prune=False) = all 4 skills.
+- Regression suite: 86 tests, 1 pre-existing failure (`test_denied_tool_is_not_executed`), 2 skipped — no regressions.
+
+- `core/skill_selector.py`: added three-option skill-selection recovery fallback chain (new tests in `tests/test_skill_selector.py`):
+  - Option 1 (fuzzy match): `difflib.get_close_matches` auto-corrects close-but-wrong skill names (e.g. `godot-anim` → `godot-animation`, `godot-expert` → `scenario-godot-expert`) with cutoff 0.6. Resolved skills are used automatically with a reason note.
+  - Option 2 (suggestions + retry): if fuzzy matching is incomplete, `project_context` is enhanced with per-skill suggestions (closest valid names, cutoff 0.3) and `select_skills()` is retried.
+  - Option 3 (full valid names + retry): if option 2 also fails, `project_context` is enhanced with the ERROR and the complete list of valid skill names, and `select_skills()` is retried once more.
+  - If all 3 options fail, `SkillSelectionError` is raised with the unknown skill names.
+  - Default behavior unchanged: all new logic only triggers when Qwen selects an unavailable skill name.
